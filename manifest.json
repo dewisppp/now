@@ -1,0 +1,14 @@
+{
+  "name": "now",
+  "short_name": "now",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0e13",
+  "theme_color": "#0b0e13",
+  "icons": [
+    { "src": "now-icon.png?v=8", "sizes": "any", "type": "image/png", "purpose": "any" },
+    { "src": "now-icon.png?v=8", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
