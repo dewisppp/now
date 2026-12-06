@@ -21,13 +21,16 @@ repo redeploys automatically.
    - Build command: leave empty
    Deploy.
 
-3. In Netlify, Site settings -> Environment variables, add these three:
-   - `VAPID_PUBLIC`  = BCh098rQGiyHcSP5_24XvMeEG9t0NWj7IV2hzAdp9nRVr650UaSPrKH0eKrwm15sDeQKDJDBkuAJJUmcTCX5tK4
-   - `VAPID_PRIVATE` = T0BYsH_mjAzvafGf6uTzEXoGy_lXs51egA1YPsyRb_0
-   - `VAPID_SUBJECT` = mailto:callmeq@quentindewispelaere.com
-   Then "Deploy" again so the variables are picked up.
+3. In Netlify, Site settings -> Environment variables, add these three.
+   Get the VAPID values from your setup notes. Never write the private key
+   into any file in this repo (Netlify's secret scanner will block the build).
+   - VAPID_PUBLIC
+   - VAPID_PRIVATE   (enable "Contains secret values")
+   - VAPID_SUBJECT   = mailto:callmeq@quentindewispelaere.com
+   Then redeploy so the variables are picked up.
 
-   The public key is already embedded in the app; keep the private key secret.
+   The public key is embedded in the app. The private key lives only here,
+   in Netlify's environment variables, never in the code.
 
 4. On the iPhone: open the deployed site in Safari, add it to the Home Screen,
    open the installed app, then tap "notify" in the footer and allow notifications.
