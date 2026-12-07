@@ -42,7 +42,7 @@ export default async () => {
     );
 
     const phrase = phraseOfToday();
-    const payload = JSON.stringify({ title: "A line for Today", body: phrase });
+    const payload = JSON.stringify({ title: "Today, your way.", body: phrase });
     for (const key of keys) {
       const rec = await store.get(key, { type: "json" });
       const sub = rec && rec.sub ? rec.sub : rec;

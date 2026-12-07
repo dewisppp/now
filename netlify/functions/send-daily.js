@@ -56,7 +56,7 @@ export default async (req) => {
     const inWindow = hour === H && minute >= M && minute < M + 5;
     if (!force && !inWindow) { skipped++; return; }
     const phrase = phrases[doy % phrases.length];
-    const payload = JSON.stringify({ title: "A line for Today", body: phrase });
+    const payload = JSON.stringify({ title: "Today, your way.", body: phrase });
     try { await webpush.sendNotification(sub, payload); sent++; }
     catch (e) {
       if (e && (e.statusCode === 404 || e.statusCode === 410)) { await store.delete(key); removed++; }
