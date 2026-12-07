@@ -1,6 +1,6 @@
 {
-  "name": "now",
-  "short_name": "now",
+  "name": "Now",
+  "short_name": "Now",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

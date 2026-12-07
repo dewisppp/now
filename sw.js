@@ -1,5 +1,5 @@
 /* now — offline service worker */
-const CACHE = "now-v10";
+const CACHE = "now-v11";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./now-icon.png?v=8"];
 
 self.addEventListener("install", (e) => {
@@ -13,7 +13,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("push", (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch (err) { data = { body: e.data ? e.data.text() : "" }; }
-  const title = data.title || "now";
+  const title = data.title || "Now";
   const body = data.body || "";
   e.waitUntil(self.registration.showNotification(title, {
     body,
