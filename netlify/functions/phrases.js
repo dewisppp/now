@@ -340,7 +340,7 @@ export default [
 "Picture it, then build.",
 "First brick today.",
 "Make the thing you wish for.",
-"Only you can picture it.",
+"Comparison destroys identity.",
 "Give it a Monday.",
 "Dare to aim bigger.",
 "Protect it from doubters.",
