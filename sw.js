@@ -1,5 +1,5 @@
 /* now — offline service worker */
-const CACHE = "now-v23";
+const CACHE = "now-v24";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./now-icon.png?v=8"];
 
 self.addEventListener("install", (e) => {
