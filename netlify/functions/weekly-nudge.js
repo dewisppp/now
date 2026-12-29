@@ -1,7 +1,8 @@
 import { getStore } from "@netlify/blobs";
 import webpush from "web-push";
+import { TITLES, FALLBACKS, pickLang, langName, fillT } from "./lang-data.js";
 
-// Weekly encouragement push: once a week, pick one of the person's mid-term goals
+// Weekly encouragement push (Dreams Assistant users only): once a week, pick one of the person's mid-term goals
 // or life dreams at random and send a short, funky nudge (same spirit as the daily
 // "Today, your way." notification). Runs hourly and fires for each device only when
 // its LOCAL day/hour match NUDGE_DAY (0=Sun..6=Sat, default Sun) and NUDGE_HOUR
@@ -20,26 +21,14 @@ function localParts(tz) {
   }
 }
 
-function fallbackLine(label, kind) {
-  const dream = [
-    `Your dream "${label}" just texted. It misses you.`,
-    `Plot twist: "${label}" won't chase itself. Go poke it.`,
-    `"${label}" is still on the table. Big-dream energy this week?`,
-    `One tiny move toward "${label}" and future-you throws confetti.`,
-  ];
-  const goal = [
-    `Psst. "${label}" wants a little love this week.`,
-    `"${label}": one small step counts. Go on.`,
-    `Future-you says thanks for touching "${label}" today.`,
-    `"${label}" is closer than it looks. Nudge it.`,
-  ];
-  const pool = kind === "dream" ? dream : goal;
-  return pool[Math.floor(Math.random() * pool.length)];
+function fallbackLine(label, kind, lang) {
+  const pool = FALLBACKS[pickLang(lang)][kind === "dream" ? "dream" : "goal"];
+  return fillT(pool[Math.floor(Math.random() * pool.length)], label);
 }
 
-async function funkyLine(label, kind) {
+async function funkyLine(label, kind, lang) {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return fallbackLine(label, kind);
+  if (!key) return fallbackLine(label, kind, lang);
   try {
     const model = process.env.COACH_MODEL || "gemini-2.5-flash";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
@@ -49,17 +38,17 @@ async function funkyLine(label, kind) {
       "Tone: creative, funky, warm, a touch cheeky, like a witty friend cheering them on.",
       "At most one emoji, only if it truly lands. No hashtags.",
       "No preamble and no surrounding quotes. Return only the line.",
-      "Write in the same language as the title.",
+      `Write in ${langName(lang)}, even if the title is in another language.`,
     ].join("\n");
     const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 1.0, maxOutputTokens: 60 } };
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-    if (!r.ok) return fallbackLine(label, kind);
+    if (!r.ok) return fallbackLine(label, kind, lang);
     const data = await r.json();
     const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
     const line = String(text || "").trim().replace(/^["']|["']$/g, "").split("\n")[0].slice(0, 140);
     return line || fallbackLine(label, kind);
   } catch (e) {
-    return fallbackLine(label, kind);
+    return fallbackLine(label, kind, lang);
   }
 }
 
@@ -87,6 +76,7 @@ export default async (req) => {
   for (const key of keys) {
     const rec = await store.get(key, { type: "json" });
     if (!rec) continue;
+    if (rec.coach !== true) { skipped++; continue; }   // weekly nudge is part of the Dreams Assistant
     const sub = rec.sub || rec;
     const tz = rec.tz || "Europe/Brussels";
     const { weekday, hour, date } = localParts(tz);
@@ -101,8 +91,9 @@ export default async (req) => {
     if (!items.length) { empty++; continue; }
 
     const pick = items[Math.floor(Math.random() * items.length)];
-    const body = await funkyLine(pick.t, pick.k);
-    const title = pick.k === "dream" ? "A nudge for your dream" : "A nudge for your goal";
+    const lang = pickLang(rec.lang);
+    const body = await funkyLine(pick.t, pick.k, lang);
+    const title = TITLES[lang][pick.k === "dream" ? "dream" : "goal"];
     try {
       await webpush.sendNotification(sub, JSON.stringify({ title, body }));
       sent++;

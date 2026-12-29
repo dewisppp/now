@@ -1,7 +1,8 @@
+import { langName } from "./lang-data.js";
 // AI Dreams Coach — proposes 3-month goals from a dream, and daily tasks from a goal.
 // Uses Google Gemini (free tier). Set GEMINI_API_KEY in Netlify env vars.
 // Optional: COACH_MODEL (default "gemini-2.5-flash").
-// The app POSTs { mode, dream, goal, perWeek }. We return { goals:[...] } or { tasks:[...] }.
+// The app POSTs { mode, dream, goal, perWeek, item }. We return { goals:[...] }, { tasks:[...] } or { line } (mode "nudge").
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
@@ -41,7 +42,7 @@ const TASKS_SCHEMA = {
   required: ["tasks"],
 };
 
-function goalsPrompt(dream) {
+function goalsPrompt(dream, lang) {
   const title = (dream.title || "").trim();
   const note = (dream.note || "").trim();
   return [
@@ -55,12 +56,31 @@ function goalsPrompt(dream) {
     "- a genuine, meaningful step toward the dream (not generic filler).",
     "Each goal has a short title (max ~8 words) and a one-sentence note describing what it involves.",
     "Avoid vague advice and platitudes. No preamble.",
-    "Write in the same language as the dream text.",
+    `Write in ${langName(lang)} (the language the person uses the app in), even if the title is in another language.`,
     "Return JSON matching the schema.",
   ].filter(Boolean).join("\n");
 }
 
-function tasksPrompt(goal, perWeek, dream) {
+const NUDGE_SCHEMA = {
+  type: "object",
+  properties: { line: { type: "string" } },
+  required: ["line"],
+};
+
+function nudgePrompt(item, lang) {
+  const title = String((item && item.title) || "").trim();
+  const kind = item && item.kind === "dream" ? "life dream" : "3-month goal";
+  return [
+    "Write ONE very short motivational line, max about 100 characters, shown as a banner when the person opens their planning app.",
+    `It playfully pushes them to spend a moment today on their ${kind}: "${title}".`,
+    "Tone: creative, funky, warm, a touch cheeky, like a witty friend cheering them on. Fresh wording, no cliches.",
+    "At most one emoji, only if it truly lands. No hashtags, no preamble.",
+    `Write in ${langName(lang)} (the language the person uses the app in), even if the title is in another language.`,
+    "Return JSON matching the schema.",
+  ].join("\n");
+}
+
+function tasksPrompt(goal, perWeek, dream, lang) {
   const title = (goal.title || "").trim();
   const note = (goal.note || "").trim();
   const dreamTitle = dream && dream.title ? String(dream.title).trim() : "";
@@ -78,7 +98,7 @@ function tasksPrompt(goal, perWeek, dream) {
     "Each task is one actionable sentence that starts with a verb.",
     "Only include a time as HH:MM (24h) when a specific time of day clearly helps; otherwise omit the time.",
     "Avoid vague advice. No preamble.",
-    "Write in the same language as the goal text.",
+    `Write in ${langName(lang)} (the language the person uses the app in), even if the title is in another language.`,
     "Return JSON matching the schema.",
   ].filter(Boolean).join("\n");
 }
@@ -95,20 +115,23 @@ export default async (req) => {
   const mode = body && body.mode;
   let prompt, schema;
   if (mode === "goals") {
-    prompt = goalsPrompt(body.dream || {});
+    prompt = goalsPrompt(body.dream || {}, body.lang);
     schema = GOALS_SCHEMA;
   } else if (mode === "tasks") {
-    prompt = tasksPrompt(body.goal || {}, clampPerWeek(body.perWeek), body.dream);
+    prompt = tasksPrompt(body.goal || {}, clampPerWeek(body.perWeek), body.dream, body.lang);
     schema = TASKS_SCHEMA;
+  } else if (mode === "nudge") {
+    prompt = nudgePrompt(body.item || {}, body.lang);
+    schema = NUDGE_SCHEMA;
   } else {
-    return json({ error: "bad_mode", message: "mode must be 'goals' or 'tasks'" }, 400);
+    return json({ error: "bad_mode", message: "mode must be 'goals', 'tasks' or 'nudge'" }, 400);
   }
 
   const model = process.env.COACH_MODEL || "gemini-2.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
   const payload = {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0.7 },
+    generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: mode === "nudge" ? 1.0 : 0.7 },
   };
 
   let r;
@@ -140,6 +163,10 @@ export default async (req) => {
   let parsed;
   try { parsed = JSON.parse(text); } catch (e) { return json({ error: "parse", message: String(text).slice(0, 500) }, 502); }
 
+  if (mode === "nudge") {
+    const line = String((parsed && parsed.line) || "").trim().replace(/^["']|["']$/g, "").slice(0, 160);
+    return json({ line });
+  }
   if (mode === "goals") {
     const goals = Array.isArray(parsed.goals) ? parsed.goals.filter((g) => g && g.title).slice(0, 3) : [];
     return json({ goals });

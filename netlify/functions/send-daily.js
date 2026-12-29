@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import webpush from "web-push";
-import phrases from "./phrases.js";
+import { PHRASES, TITLES, pickLang } from "./lang-data.js";
 
 // Runs every 5 minutes; sends to each device only when its local time matches
 // SEND_AT (default "10:00"). SEND_AT must land on a 5-minute mark (e.g. 10:00,
@@ -49,14 +49,17 @@ export default async (req) => {
   await Promise.all(keys.map(async (key) => {
     const rec = await store.get(key, { type: "json" });
     if (!rec) return;
+    if (rec.daily === false) { skipped++; return; }    // Quote of the Day turned off (subscription kept for the coach)
     const sub = rec.sub || rec;                        // tolerate old raw records
     const tz = rec.tz || "Europe/Brussels";
     const { hour, minute, doy } = localParts(tz);
     // fire on the one 5-minute tick at or just after the target minute
     const inWindow = hour === H && minute >= M && minute < M + 5;
     if (!force && !inWindow) { skipped++; return; }
-    const phrase = phrases[doy % phrases.length];
-    const payload = JSON.stringify({ title: "Today, your way.", body: phrase });
+    const lang = pickLang(rec.lang);
+    const list = PHRASES[lang];
+    const phrase = list[doy % list.length];
+    const payload = JSON.stringify({ title: TITLES[lang].daily, body: phrase });
     try { await webpush.sendNotification(sub, payload); sent++; }
     catch (e) {
       if (e && (e.statusCode === 404 || e.statusCode === 410)) { await store.delete(key); removed++; }

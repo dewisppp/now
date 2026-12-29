@@ -1,9 +1,9 @@
 import { getStore } from "@netlify/blobs";
 import webpush from "web-push";
-import phrases from "./phrases.js";
+import { PHRASES, TITLES, pickLang } from "./lang-data.js";
 
 // Day-of-year for a time zone (default Brussels), so the test uses today's real phrase.
-function phraseOfToday(tz = "Europe/Brussels") {
+function dayIndex(tz = "Europe/Brussels") {
   const d = new Date();
   let y, m, day;
   try {
@@ -14,7 +14,7 @@ function phraseOfToday(tz = "Europe/Brussels") {
     y = d.getUTCFullYear(); m = d.getUTCMonth() + 1; day = d.getUTCDate();
   }
   const doy = Math.floor((Date.UTC(y, m - 1, day) - Date.UTC(y, 0, 0)) / 86400000);
-  return phrases[doy % phrases.length];
+  return doy;
 }
 
 // Diagnostic + manual test. Open /.netlify/functions/test-send in the browser.
@@ -41,12 +41,14 @@ export default async () => {
       process.env.VAPID_PRIVATE
     );
 
-    const phrase = phraseOfToday();
-    const payload = JSON.stringify({ title: "Today, your way.", body: phrase });
+    const doy = dayIndex();
+    const phrase = PHRASES.en[doy % 100];
     for (const key of keys) {
       const rec = await store.get(key, { type: "json" });
       const sub = rec && rec.sub ? rec.sub : rec;
-      if (!sub) continue;
+      if (!sub || (rec && rec.daily === false)) continue;
+      const lang = pickLang(rec && rec.lang);
+      const payload = JSON.stringify({ title: TITLES[lang].daily, body: PHRASES[lang][doy % PHRASES[lang].length] });
       try { await webpush.sendNotification(sub, payload); sent++; }
       catch (e) { errors.push((e && e.statusCode) + " " + ((e && (e.body || e.message)) || "")); }
     }
