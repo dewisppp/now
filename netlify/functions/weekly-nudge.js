@@ -1,12 +1,13 @@
 import { getStore } from "@netlify/blobs";
 import webpush from "web-push";
-import { TITLES, FALLBACKS, pickLang, langName, fillT } from "./lang-data.js";
+import { TITLES, FALLBACKS, pickLang, fillT } from "./lang-data.js";
+import { nudgePrompt, NUDGE_GENERATION } from "./nudge-style.js";
 
-// Weekly encouragement push (Dreams Assistant users only): once a week, pick one of the person's mid-term goals
-// or life dreams at random and send a short, funky nudge (same spirit as the daily
-// "Today, your way." notification). Runs hourly and fires for each device only when
-// its LOCAL day/hour match NUDGE_DAY (0=Sun..6=Sat, default Sun) and NUDGE_HOUR
-// (default 18), once per week (dedupe via lastNudge date). ?force=1 sends now.
+// Dreams Assistant encouragement pushes (coach users only): twice a week, pick one of the person's
+// mid-term goals or life dreams (avoiding the ones used last time) and send a short line written by
+// Gemini in the app's editorial style (see nudge-style.js). Runs hourly and fires for each device only
+// when its LOCAL day/hour match NUDGE_DAYS (comma list, 0=Sun..6=Sat, default "0,3" = Sun and Wed)
+// and NUDGE_HOUR (default 18), once per day (dedupe via lastNudge date). ?force=1 sends now.
 export const config = { schedule: "0 * * * *" };
 
 function localParts(tz) {
@@ -26,27 +27,21 @@ function fallbackLine(label, kind, lang) {
   return fillT(pool[Math.floor(Math.random() * pool.length)], label);
 }
 
-async function funkyLine(label, kind, lang) {
+async function funkyLine(label, kind, lang, avoid) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return fallbackLine(label, kind, lang);
   try {
     const model = process.env.COACH_MODEL || "gemini-2.5-flash";
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-    const prompt = [
-      "Write ONE very short push-notification line, max about 90 characters.",
-      `It gently and playfully nudges the person about their ${kind}: "${label}".`,
-      "Tone: creative, funky, warm, a touch cheeky, like a witty friend cheering them on.",
-      "At most one emoji, only if it truly lands. No hashtags.",
-      "No preamble and no surrounding quotes. Return only the line.",
-      `Write in ${langName(lang)}, even if the title is in another language.`,
-    ].join("\n");
-    const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 1.0, maxOutputTokens: 60 } };
+    const prompt = nudgePrompt({ title: label, kind, lang, avoid, surface: "push" });
+    const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: NUDGE_GENERATION };
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
     if (!r.ok) return fallbackLine(label, kind, lang);
     const data = await r.json();
-    const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-    const line = String(text || "").trim().replace(/^["']|["']$/g, "").split("\n")[0].slice(0, 140);
-    return line || fallbackLine(label, kind);
+    const parts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    const text = parts.map((p) => (p && p.text) || "").join("");
+    const line = String(text || "").trim().replace(/^["'“«]+|["'”»]+$/g, "").split("\n")[0].trim().slice(0, 140);
+    return line || fallbackLine(label, kind, lang);
   } catch (e) {
     return fallbackLine(label, kind, lang);
   }
@@ -65,7 +60,7 @@ export default async (req) => {
     process.env.VAPID_PRIVATE
   );
 
-  const DAY = Number(process.env.NUDGE_DAY ?? 0);   // 0 = Sunday
+  const DAYS = String(process.env.NUDGE_DAYS ?? process.env.NUDGE_DAY ?? "0,3").split(",").map((x) => Number(x.trim())).filter((x) => x >= 0 && x <= 6);
   const HOUR = Number(process.env.NUDGE_HOUR ?? 18); // local hour
 
   const store = getStore("now-subs");
@@ -80,7 +75,7 @@ export default async (req) => {
     const sub = rec.sub || rec;
     const tz = rec.tz || "Europe/Brussels";
     const { weekday, hour, date } = localParts(tz);
-    const due = force || (weekday === DAY && hour === HOUR);
+    const due = force || (DAYS.includes(weekday) && hour === HOUR);
     if (!due) { skipped++; continue; }
     if (!force && rec.lastNudge === date) { skipped++; continue; }
 
@@ -90,18 +85,26 @@ export default async (req) => {
     ].filter((x) => x.t);
     if (!items.length) { empty++; continue; }
 
-    const pick = items[Math.floor(Math.random() * items.length)];
+    // prefer an item that wasn't used in the last two nudges
+    const recentItems = Array.isArray(rec.recentItems) ? rec.recentItems : [];
+    const fresh = items.filter((x) => !recentItems.includes(x.t));
+    const pool = fresh.length ? fresh : items;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
     const lang = pickLang(rec.lang);
-    const body = await funkyLine(pick.t, pick.k, lang);
+    const recentLines = Array.isArray(rec.recentLines) ? rec.recentLines : [];
+    const body = await funkyLine(pick.t, pick.k, lang, recentLines);
     const title = TITLES[lang][pick.k === "dream" ? "dream" : "goal"];
     try {
       await webpush.sendNotification(sub, JSON.stringify({ title, body }));
       sent++;
-      if (!force) { rec.lastNudge = date; await store.setJSON(key, rec); }
+      rec.recentItems = [pick.t, ...recentItems.filter((t) => t !== pick.t)].slice(0, 2);
+      rec.recentLines = [body, ...recentLines].slice(0, 6);
+      if (!force) rec.lastNudge = date;
+      await store.setJSON(key, rec);
     } catch (e) {
       if (e && (e.statusCode === 404 || e.statusCode === 410)) { await store.delete(key); removed++; }
     }
   }
 
-  return new Response(JSON.stringify({ sent, skipped, removed, empty, force, day: DAY, hour: HOUR }), { headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify({ sent, skipped, removed, empty, force, days: DAYS, hour: HOUR }), { headers: { "content-type": "application/json" } });
 };

@@ -1,4 +1,5 @@
 import { langName } from "./lang-data.js";
+import { nudgePrompt, NUDGE_GENERATION } from "./nudge-style.js";
 // AI Dreams Coach — proposes 3-month goals from a dream, and daily tasks from a goal.
 // Uses Google Gemini (free tier). Set GEMINI_API_KEY in Netlify env vars.
 // Optional: COACH_MODEL (default "gemini-2.5-flash").
@@ -67,19 +68,6 @@ const NUDGE_SCHEMA = {
   required: ["line"],
 };
 
-function nudgePrompt(item, lang) {
-  const title = String((item && item.title) || "").trim();
-  const kind = item && item.kind === "dream" ? "life dream" : "3-month goal";
-  return [
-    "Write ONE very short motivational line, max about 100 characters, shown as a banner when the person opens their planning app.",
-    `It playfully pushes them to spend a moment today on their ${kind}: "${title}".`,
-    "Tone: creative, funky, warm, a touch cheeky, like a witty friend cheering them on. Fresh wording, no cliches.",
-    "At most one emoji, only if it truly lands. No hashtags, no preamble.",
-    `Write in ${langName(lang)} (the language the person uses the app in), even if the title is in another language.`,
-    "Return JSON matching the schema.",
-  ].join("\n");
-}
-
 function tasksPrompt(goal, perWeek, dream, lang) {
   const title = (goal.title || "").trim();
   const note = (goal.note || "").trim();
@@ -121,7 +109,8 @@ export default async (req) => {
     prompt = tasksPrompt(body.goal || {}, clampPerWeek(body.perWeek), body.dream, body.lang);
     schema = TASKS_SCHEMA;
   } else if (mode === "nudge") {
-    prompt = nudgePrompt(body.item || {}, body.lang);
+    const it = body.item || {};
+    prompt = nudgePrompt({ title: it.title, kind: it.kind, lang: body.lang, avoid: Array.isArray(body.avoid) ? body.avoid.slice(0, 6).map((x) => String(x).slice(0, 200)) : [], surface: "banner" });
     schema = NUDGE_SCHEMA;
   } else {
     return json({ error: "bad_mode", message: "mode must be 'goals', 'tasks' or 'nudge'" }, 400);
@@ -131,7 +120,9 @@ export default async (req) => {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
   const payload = {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: mode === "nudge" ? 1.0 : 0.7 },
+    generationConfig: mode === "nudge"
+      ? { responseMimeType: "application/json", responseSchema: schema, ...NUDGE_GENERATION }
+      : { responseMimeType: "application/json", responseSchema: schema, temperature: 0.7 },
   };
 
   let r;

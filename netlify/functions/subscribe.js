@@ -27,7 +27,9 @@ export default async (req) => {
       rec.dreams = body && "dreams" in body ? clean(body.dreams) : (prev && prev.dreams) || [];
     } else { rec.goals = []; rec.dreams = []; } // titles are only kept while the assistant is on
     rec.lang = body && typeof body.lang === "string" ? body.lang.slice(0, 8) : (prev && prev.lang) || "en";
-    if (prev && prev.lastNudge) rec.lastNudge = prev.lastNudge; // preserve weekly-nudge dedupe marker
+    if (prev && prev.lastNudge) rec.lastNudge = prev.lastNudge; // preserve nudge dedupe marker
+    if (prev && Array.isArray(prev.recentItems)) rec.recentItems = prev.recentItems; // and the variety memory
+    if (prev && Array.isArray(prev.recentLines)) rec.recentLines = prev.recentLines;
     await store.setJSON(key, rec);
     return new Response("ok", { status: 200 });
   }
